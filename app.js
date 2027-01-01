@@ -68,7 +68,7 @@ async function open(next, make) {
   const my = ++loadNo; stopCap(); wk?.terminate(); wk = null; loop = null; rate = 1; src?.end(); src = null;
   const old = next.kind !== 'demo' && store.get('mimi:' + next.id);
   song = {frames: {}, notes: null, base: null, edits: [], off: 0, ...next};
-  if (old) Object.assign(song, {edits: old.edits || [], off: old.off || 0, base: next.base || old.base, frames: next.base ? {} : unpackFrames(old.frames), notes: unpackNotes(old.notes), tune: old.tune, title: next.title || old.title});
+  if (old) Object.assign(song, {edits: old.edits || [], off: old.off || 0, base: next.base || old.base, frames: next.base ? {} : unpackFrames(old.frames), notes: unpackNotes(old.notes), tune: old.tune, ver: old.ver, title: next.title || old.title});
   $('sungmsg').textContent = ''; $('ytbox').hidden = true; rebuild(); paintSong();
   try { const s = await make(); if (my !== loadNo) { s.end(); return; } src = s; if (s.title?.()) song.title = s.title(); }
   catch (e) { if (my !== loadNo) return; if (e.message === 'blocked' || e.message === 'time') ask('このページにはYouTubeを埋め込めません。公開用のページで開くか、別の端末で流してマイクで聴いてください。'); else { $('capbar').hidden = false; $('capmsg').textContent = e.message; } return; }
@@ -78,29 +78,31 @@ const ask = m => { $('err').textContent = m || ''; paintRecent(); if (!$('songs'
 function videoId(u) { u = u.trim(); if (/^[\w-]{11}$/.test(u)) return u; try { const x = new URL(/^https?:/.test(u) ? u : 'https://' + u), h = x.hostname.replace(/^(www|m|music)\./, ''); const c = h === 'youtu.be' ? x.pathname.slice(1) : /^youtube(-nocookie)?\.com$/.test(h) ? x.searchParams.get('v') || x.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1] : ''; return /^[\w-]{11}$/.test((c||'').slice(0, 11)) ? c.slice(0, 11) : null; } catch { return null; } }
 const openYT = (vid, title, base) => open({id: 'yt-' + vid, kind: 'yt', vid, title: title || 'YouTube ' + vid, base}, () => ytSrc(vid));
 
-async function decodeFile(f) { const C = window.AudioContext || window.webkitAudioContext, c = new C(); try { const b = await c.decodeAudioData(await f.arrayBuffer()); const x = new Float32Array(b.length); for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; } return {x, rate: b.sampleRate}; } finally { c.close(); } }
+async function decodeFile(f) { const C = window.AudioContext || window.webkitAudioContext, c = new C(); try { const b = await c.decodeAudioData(await f.arrayBuffer()); const x = new Float32Array(b.length); for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; } let side = null; if (b.numberOfChannels === 2) { const l = b.getChannelData(0), r = b.getChannelData(1); let d = 0, e = 0; side = new Float32Array(x.length); for (let i = 0; i < x.length; i++) { side[i] = (l[i]-r[i])/2; d += side[i]**2; e += x[i]**2; } if (d < e*.003) side = null; }
+  return {x, side, rate: b.sampleRate}; } finally { c.close(); } }
 async function fileIn(f, attach) {
   if (!f) return; const s = song;
   if (!attach) await open({id: 'f-' + f.name + '-' + f.size, kind: 'file', title: f.name.replace(/\.\w+$/, '')}, async () => audioSrc(URL.createObjectURL(f)));
   const me = song; if (attach && me !== s) return;
-  const known = !attach && Object.keys(me.frames).length > 0; if (known && me.notes) return;
+  const known = !attach && Object.keys(me.frames).length > 0; if (known && me.notes && me.ver === VER) return;
   $('capbar').hidden = false; $('capbtns').hidden = true; $('capmsg').textContent = '音源を読み込んでいます';
-  try { const {x, rate} = await decodeFile(f); if (!known) { const r = await E.analyzeAll(x, rate, p => { if (song === me) $('capmsg').textContent = `和音を解析中 ${Math.round(p*100)}%`; }); if (song !== me) return; me.frames = r.frames; me.tune = r.tuning; me.base = null; rebuild(); save(); } if (song !== me) return; paintSong(); await findNotes(me, x, rate); }
+  try { const {x, side, rate} = await decodeFile(f); if (!known) { const r = await E.analyzeAll(x, rate, p => { if (song === me) $('capmsg').textContent = `和音を解析中 ${Math.round(p*100)}%`; }); if (song !== me) return; me.frames = r.frames; me.tune = r.tuning; me.base = null; rebuild(); save(); } if (song !== me) return; paintSong(); await findNotes(me, x, rate, side); }
   catch { if (song === me) { paintSong(); $('capbar').hidden = false; $('capmsg').textContent = 'この音源は読み込めませんでした。MP3、M4A、WAVを試してください。'; } }
 }
 
 // 歌われている音の高さを調べる。和音は先に出しておき、終わりしだい鍵盤に反映する
-function findNotes(me, x, rate) {
+const VER = 2, MIX = .6;   // VER を上げると、保存済みの曲も次に開いたとき調べ直す
+function findNotes(me, x, rate, side = null) {
   return new Promise(done => {
     const say = m => { if (song !== me) return; $('sungmsg').textContent = m; }, end = () => { w.terminate(); if (wk === w) wk = null; done(); };
-    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=2'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
+    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=3'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
     say('歌声の音を準備しています');
     w.onerror = () => { say('歌声の音を調べられませんでした。'); end(); };
     w.onmessage = ({data: d}) => { if (song !== me) return end();
       if (d.p != null) say(`歌声の音を解析中 ${Math.round(d.p*100)}%`);
-      else if (d.notes) { me.notes = d.notes; say(''); save(); shown = -2; lit = null; end(); }
+      else if (d.notes) { me.notes = d.notes; me.ver = VER; for (const i in me.frames) if (d.notes[i]?.length) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
       else { say('歌声の音を調べられませんでした。和音の形を表示します。'); end(); } };
-    w.postMessage({x, rate, dt: G, tune: me.tune || 0});
+    w.postMessage({x, side, rate, dt: G, tune: me.tune || 0});
   });
 }
 

@@ -1,10 +1,13 @@
 // 画面を止めないよう、歌声の音の推定を別の処理で行う
-importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'sung.js?v=2');
-onmessage = async ({data: {x, rate, dt, tune}}) => {
+importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'sung.js?v=3');
+onmessage = async ({data: {x, side, rate, dt, tune}}) => {
   try {
     tf.wasm.setWasmPaths(new URL('vendor/', location.href).href);
     if (!await tf.setBackend('wasm')) throw new Error('wasm');
-    const act = await Sung.activity(tf, new URL('vendor/model.json', location.href).href, x, rate, dt, p => postMessage({p}), tune);
-    postMessage({notes: Sung.pick(act)});
+    const url = new URL('vendor/model.json', location.href).href, n = side ? 2 : 1;
+    const act = await Sung.activity(tf, url, x, rate, dt, p => postMessage({p: p/n}), tune);
+    // ステレオなら左右の差も調べる。真ん中の主旋律に隠れた、左右に振られたコーラスが拾いやすくなる
+    if (side) { const s = await Sung.activity(tf, url, side, rate, dt, p => postMessage({p: .5 + p/2}), tune); for (let i = 0; i < act.length; i++) act[i] = Math.max(act[i], s[i]); }
+    const notes = Sung.pick(act); postMessage({notes, chroma: Sung.chroma(act, notes)});
   } catch (e) { postMessage({error: String(e?.message || e)}); }
 };

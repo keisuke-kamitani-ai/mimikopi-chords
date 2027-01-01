@@ -1,7 +1,7 @@
 // 歌われている音の推定。Spotify の Basic Pitch（vendor/ に同梱、Apache-2.0）で、どの高さの音が鳴っているかを端末の中で調べる。
 const Sung = (() => {
   const SR = 22050, HOP = 256, LEN = SR*2 - HOP, EDGE = 15, STEP = LEN - 2*EDGE*HOP, LO = 21;
-  const ON = .35, KEEP = .25;          // 鳴り始めと、鳴り続けの判定のしきい値
+  const ON = .25, KEEP = .17, OVER = .2;   // 鳴り始め・鳴り続けのしきい値と、倍音らしさの減点（楽譜のある実曲と合成音で調整）
   let model = null;
   const load = (tf, url) => model ||= tf.loadGraphModel(url).catch(e => { model = null; throw e; });
 
@@ -31,11 +31,13 @@ const Sung = (() => {
   }
 
   // 強さ → 各時刻の音（MIDI番号、最大8個）。一度鳴り始めた音は、少し弱くなっても続いていると見なす
-  function pick(act, on = ON, keep = KEEP, near = .6) {
+  function pick(act, on = ON, keep = KEEP, near = .6, over = OVER) {
     const T = act.length/88;
     // 半音隣が同時に光るのは、たいてい1人の声が2つの鍵盤の間にあるとき。強い方だけを残す
     const a0 = act; act = a0.slice();
     for (let t = 0; t < T; t++) for (let k = 1; k < 87; k++) { const i = t*88+k, v = a0[i]; if (Math.max(a0[i-1], a0[i+1]) > v && v < near) act[i] = 0; }
+    // 下に強い音があると、そのオクターブ上（12）や1オクターブ+5度上（19）は倍音のことが多いので差し引く
+    for (let t = 0; t < T; t++) for (let k = 87; k >= 12; k--) act[t*88+k] -= over*Math.max(a0[t*88+k-12], k >= 19 ? .7*a0[t*88+k-19] : 0);
     const out = Array.from({length: T}, () => []);
     for (let k = 36-LO; k <= 88-LO; k++) for (let t = 0; t < T;) {
       if (act[t*88+k] < keep) { t++; continue; }
@@ -46,6 +48,15 @@ const Sung = (() => {
     }
     return out.map(a => a.sort((x, y) => y[1]-x[1]).slice(0, 8).map(x => x[0]).sort((x, y) => x-y));
   }
-  return {activity, pick, resample};
+  // 歌われている音から、和音の推定に使う響き（全体の12音 + 低音の12音）を作る
+  function chroma(act, notes) {
+    const out = new Uint8Array(notes.length*24);
+    notes.forEach((ns, t) => { const c = new Float32Array(24);
+      for (const m of ns) { const v = act[t*88+m-LO]; c[m%12] = Math.max(c[m%12], v); if (m < ns[0]+5) c[12+m%12] = Math.max(c[12+m%12], v); }
+      const a = Math.max(...c.subarray(0, 12), 1e-6), b = Math.max(...c.subarray(12), 1e-6);
+      for (let i = 0; i < 12; i++) { out[t*24+i] = 255*Math.sqrt(c[i]/a); out[t*24+12+i] = 255*c[12+i]/b; } });
+    return out;
+  }
+  return {activity, pick, chroma, resample};
 })();
 if (typeof module !== 'undefined') module.exports = Sung;

@@ -174,7 +174,7 @@ const Engine = (() => {
 
   const PC = {3:'♭3',4:'3',5:'4',6:'♭5',7:'5',10:'♭7',11:'7',0:'ルート'};
   const flatKey = key => !key || [1,3,5,8,10].includes((key.k + (key.mode === 'minor' ? 3 : 0)) % 12) || (key.k + (key.mode === 'minor' ? 3 : 0)) % 12 === 0;
-  function pcName(pc, key) { const nm = flatKey(key) ? NAMES : SHARP; return nm[(pc+12)%12]; }
+  function pcName(pc, key) { const nm = flatKey(key) ? NAMES : SHARP, n = nm[(pc+12)%12], maj = key && (key.k + (key.mode === 'minor' ? 3 : 0)) % 12; return n === 'F♯' && [1,3,5,8,10].includes(maj) ? 'G♭' : n; }
   function chordName(s, tr = 0, key) { if (!s || s.r == null) return '–'; const k = key && {...key, k:(key.k+tr+12)%12};
     return pcName((s.r+tr+12)%12, k) + s.q + (s.b != null ? '/' + pcName((s.b+tr+12)%12, k) : ''); }
 
