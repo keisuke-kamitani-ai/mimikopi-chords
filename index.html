@@ -2,10 +2,10 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>耳コピ和音</title>
-<meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、ピアノの鍵盤とギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。YouTube、音源ファイル、マイクの音を解析するコード譜メーカー。">
+<meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、歌われている音の高さを示すピアノの鍵盤、ギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。YouTube、音源ファイル、マイクの音を解析するコード譜メーカー。">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head><body>
 <header>
   <h1>耳コピ和音</h1>
@@ -35,7 +35,12 @@
     <p id="nextl"></p>
   </div>
   <figure id="gtr"></figure>
-  <figure id="keys"></figure>
+  <div id="kb">
+    <div class="row"><button id="vSung">歌われている音</button><button id="vChord">和音の形</button></div>
+    <p id="sung"></p><p id="sungmsg" role="status"></p>
+    <figure id="keys"></figure>
+    <p id="kkey"><i></i>和音の中の音<i></i>和音の外の音</p>
+  </div>
 </section>
 
 <section id="lane" aria-label="和音の流れ"><div id="strip"></div><i id="head"></i></section>
@@ -45,7 +50,7 @@
     <button id="back" aria-label="前の和音へ">前へ</button>
     <button id="play" class="go">再生</button>
     <button id="fwd" aria-label="次の和音へ">次へ</button>
-    <button id="ring">和音を鳴らす</button>
+    <button id="ring">表示中の音を鳴らす</button>
     <button id="fix">直す</button>
   </div>
   <div class="row"><b>ループ</b>
@@ -82,6 +87,6 @@
   <div class="row"><button id="edU">ひとつ戻す</button><button class="close go">閉じる</button></div>
 </dialog>
 <input type="file" id="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden>
-<script src="engine.js"></script>
-<script src="app.js"></script>
+<script src="engine.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body></html>

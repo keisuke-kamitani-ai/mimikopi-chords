@@ -218,14 +218,14 @@ const Engine = (() => {
 
   // 1曲まるごと解析。tick(割合)で進み具合を返し、途中で画面に制御を返す
   async function analyzeAll(x, rate, tick) {
-    const d = makeDecimator(rate), y = d.push(x), an = makeAnalyzer(d.rate), frames = {}, half = an.N/2, n = Math.floor(y.length/d.rate/GRID), buf = new Float32Array(an.N);
+    const d = makeDecimator(rate), y = d.push(x), an = makeAnalyzer(d.rate), frames = {}, half = an.N/2, n = Math.floor(y.length/d.rate/GRID), buf = new Float32Array(an.N); let cx = 0, cy = 0;
     for (let i = 0; i < n; i++) {
       const c = Math.round((i+.5)*GRID*d.rate) - half; buf.fill(0);
       for (let k = 0; k < an.N; k++) if (c+k >= 0 && c+k < y.length) buf[k] = y[c+k];
-      frames[i] = an.frame(buf);
+      frames[i] = an.frame(buf); if (frames[i].some(v => v)) { const a = 2*Math.PI*an.tuning(); cx += Math.cos(a); cy += Math.sin(a); }
       if (tick && i % 60 === 59) { tick(i/n); await new Promise(r => setTimeout(r)); }
     }
-    return {frames, tuning: an.tuning()};
+    return {frames, tuning: Math.atan2(cy, cx)/(2*Math.PI)};
   }
   return {GRID, NAMES, SHARP, Q, PC, makeDecimator, makeAnalyzer, decode, findKey, role, pcName, chordName, guitar, synth, analyzeAll};
 })();

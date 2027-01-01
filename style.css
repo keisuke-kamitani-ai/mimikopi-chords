@@ -22,7 +22,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 #say{font-weight:700;min-height:1.5em;white-space:nowrap}#chord{font-size:clamp(44px,15vw,68px);font-weight:900;line-height:1.05;white-space:nowrap}
 #chord.long{font-size:clamp(34px,10.5vw,52px);line-height:1.5}
 #notes{font-weight:700;min-height:1.5em}#nextl{min-height:1.5em}
-#keys{grid-column:1/-1}#keys svg,#gtr svg{display:block;width:100%;height:auto}#keys svg{max-height:120px}
+#kb{grid-column:1/-1;display:grid;gap:6px}#kb .row{display:grid;grid-template-columns:1fr 1fr}#kb button{background:#fff9;color:var(--dark)}#kb button[aria-pressed=true]{background:var(--dark);color:#fff}#sung{font-weight:700;min-height:1.5em;white-space:pre-wrap}#sungmsg{font-size:14px}#sungmsg:empty{display:none}
+#kkey{font-size:13px}#kkey i{display:inline-block;width:12px;height:12px;border-radius:2px;background:#5b2be0;margin-right:4px}#kkey i+i,#kkey i:last-of-type{background:#e0006c;margin-left:14px}
+#keys svg,#gtr svg{display:block;width:100%;height:auto}#keys svg{max-height:150px}
 #lane{position:relative;overflow:hidden;height:72px;background:var(--bg);touch-action:pan-y;cursor:grab}
 #strip{position:absolute;left:28%;top:8px;height:56px;will-change:transform}
 #strip button{position:absolute;top:0;height:56px;padding:0 6px;border-radius:4px;overflow:hidden;text-align:left;white-space:nowrap;font-size:17px;color:var(--dark)}
@@ -47,7 +49,7 @@ form{display:grid;gap:6px}#err{font-weight:700;color:light-dark(#b3261e,#ff9d8a)
 @media(min-width:900px){
  main{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);max-width:1240px;margin:auto;padding:0 16px 24px}
  #now{align-content:center;grid-template-columns:minmax(0,1fr) 150px}#lane{grid-column:1/-1}
- body:not([data-k=yt]) :is(#stage,#now){grid-column:1/-1}body:not([data-k=yt]) #now{grid-template-columns:minmax(0,1fr) 150px minmax(0,1.6fr);align-items:center}body:not([data-k=yt]) #keys{grid-column:auto}
+ body:not([data-k=yt]) :is(#stage,#now){grid-column:1/-1}body:not([data-k=yt]) #now{grid-template-columns:minmax(0,1fr) 150px minmax(0,1.6fr);align-items:center}body:not([data-k=yt]) #kb{grid-column:auto}
  .main{display:flex}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
