@@ -1,5 +1,8 @@
 // 画面と再生の制御。和音の推定は engine.js が受け持つ。
-{
+// 端末に古いページが残っていて、プログラムだけ新しいときは、ページごと読み直す（部品がそろわず動かなくなるため）
+const PAGE = '8', fresh = document.documentElement.dataset.v === PAGE;
+if (!fresh && !location.search.includes('r=' + PAGE)) location.replace(location.pathname + '?r=' + PAGE);
+else {
 const $ = id => document.getElementById(id), E = Engine, G = E.GRID, PX = 46;
 const el = (tag, o = {}, ...kids) => { const n = Object.assign(document.createElement(tag), o); n.append(...kids); return n; };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }, del(k) { try { localStorage.removeItem(k); } catch {} } };
@@ -55,24 +58,26 @@ async function fileIn(f) {
   if (!f) return;
   lastFile = f;
   await open({id: 'f-' + f.name + '-' + f.size, kind: 'file', title: f.name.replace(/\.\w+$/, '')}, async () => audioSrc(URL.createObjectURL(f)));
-  const me = song; if (me.id !== 'f-' + f.name + '-' + f.size) return; files.put(me.id, f); if (sheet()) return;
-  const todo = scores.filter(s => !me.tried.includes(s.id)); if (!todo.length && me.notes && me.ver === VER) return;
+  const me = song; if (me.id !== 'f-' + f.name + '-' + f.size) return; if (sheet()) { files.put(me.id, f); return; }
+  const todo = scores.filter(s => !me.tried.includes(s.id)); if (!todo.length && me.notes && me.ver === VER) { files.put(me.id, f); return; }
   $('capbar').hidden = false; $('capbtns').hidden = true; $('capmsg').textContent = '音源を読み込んでいます';
+  let bad = false;
   try { const {x, side, rate} = await decodeFile(f); if (song !== me) return;
     if (todo.length) { const a = Math.min(x.length, rate*30), t = (await E.analyzeAll(x.subarray(a, a + rate*30).length > rate*5 ? x.subarray(a, a + rate*30) : x, rate, () => {})).tuning; if (song !== me) return;
       const hit = await matchScore(me, todo, x, rate, t); if (song !== me) return; me.tried = [...new Set([...me.tried, ...todo.map(s => s.id)])];
       if (hit) { me.sc = hit; me.tune = t; rebuild(); paintParts(); save(); paintSong(); return; }
       if (me.notes && me.ver === VER) { save(); paintSong(); return; } }
     { const r = await E.analyzeAll(x, rate, p => { if (song === me) $('capmsg').textContent = `和音を解析中 ${Math.round(p*100)}%`; }); if (song !== me) return; me.frames = r.frames; me.tune = r.tuning; rebuild(); save(); } if (song !== me) return; paintSong(); await findNotes(me, x, rate, side); }
-  catch { if (song === me) { paintSong(); $('capbar').hidden = false; $('capmsg').textContent = 'この音源は読み込めませんでした。MP3、M4A、WAVを試してください。'; } }
+  catch { if (song === me) { bad = true; paintSong(); $('capbar').hidden = false; $('capmsg').textContent = 'この音源は読み込めませんでした。MP3、M4A、WAVを試してください。'; } }
+  finally { if (!bad && song === me) files.put(me.id, f); }   // 解析と重なるとメモリを使いすぎるので、終わってから残す
 }
 
 // ---- 楽譜データ: この端末に入れた楽譜と音源が合えば、推定の代わりに楽譜の音と和音を使う ----
 const sheet = () => song?.sc ? scores.find(s => s.id === song.sc.id) || null : null;
 const edits = () => sheet() ? song.sedits : song.edits;
 function matchScore(me, list, x, rate, tune) {
-  return new Promise(done => { const w = new Worker('align-worker.js?v=7'), end = r => { w.terminate(); done(r); };
-    w.onerror = () => end(null); w.onmessage = ({data: d}) => { if (song !== me) return end(null); if (d.p != null) $('capmsg').textContent = `楽譜と音源を合わせています ${Math.round(d.p*100)}%`; else end(d.hit || null); };
+  return new Promise(done => { const w = new Worker('align-worker.js?v=8'), end = r => { w.terminate(); done(r); };
+    w.onerror = e => { e.preventDefault(); end(null); }; w.onmessage = ({data: d}) => { if (song !== me) return end(null); if (d.p != null) $('capmsg').textContent = `楽譜と音源を合わせています ${Math.round(d.p*100)}%`; else end(d.hit || null); };
     w.postMessage({list, x, rate, tune}); });
 }
 function checkScore(o) {
@@ -103,9 +108,9 @@ const VER = 4, MIX = .6;   // VER を上げると、保存済みの曲も次に�
 function findNotes(me, x, rate, side = null) {
   return new Promise(done => {
     const say = m => { if (song !== me) return; $('sungmsg').textContent = m; }, end = () => { w.terminate(); if (wk === w) wk = null; done(); };
-    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=7'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
+    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=8'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
     say('歌声の音を準備しています');
-    w.onerror = () => { say('歌声の音を調べられませんでした。'); end(); };
+    w.onerror = e => { e.preventDefault(); say('歌声の音を調べられませんでした。'); end(); };
     w.onmessage = ({data: d}) => { if (song !== me) return end();
       if (d.p != null) say(`歌声の音を解析中 ${Math.round(d.p*100)}%`);
       else if (d.notes) { me.notes = d.notes; me.parts = d.parts; me.stereo = d.stereo; me.ver = VER; if (song === me) paintParts(); for (const i in me.frames) if (d.wide[i]) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
@@ -289,7 +294,8 @@ function paintRecent() {
 }
 // 音源ファイルは新しい順に10曲まで端末に残し、選び直さずに開けるようにする
 const files = {
-  db: () => new Promise((ok, no) => { const r = indexedDB.open('mimi', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = no; }),
+  db: () => new Promise((ok, no) => { setTimeout(no, 2000);   // 応答しない端末では、あきらめて先へ進む
+    const r = indexedDB.open('mimi', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = no; }),
   async run(mode, f) { const d = await files.db(); try { return await new Promise((ok, no) => { const t = d.transaction('files', mode), q = f(t.objectStore('files')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = no; }); } finally { d.close(); } },
   async put(id, f) { let l = (store.get('mimi-files') || []).filter(x => x !== id), had = (store.get('mimi-files') || []).includes(id); l.unshift(id); for (const x of l.splice(10)) await files.del(x); store.set('mimi-files', l); if (had) return; try { const buf = await f.arrayBuffer(); await files.run('readwrite', s => s.put({name: f.name, type: f.type, buf}, id)); } catch { store.set('mimi-files', (store.get('mimi-files') || []).filter(x => x !== id)); } },
   async get(id) { try { const r = await files.run('readonly', s => s.get(id)); return r ? new File([r.buf], r.name, {type: r.type}) : null; } catch { return null; } },
@@ -319,7 +325,7 @@ $('pAll').onclick = () => { sel = new Set(ALL); paintParts(); };
 for (const [id, v] of [['dName', false], ['dDeg', true]]) $(id).onclick = () => { deg = v; store.set('mimi-deg', v); paintView(); paintLane(); };
 $('pickScore').onclick = () => { $('scoref').value = ''; $('scoref').click(); }; $('scoref').onchange = e => scoreIn(e.target.files[0]);
 $('openSongs').onclick = () => ask(); $('demo').onclick = () => openDemo();
-$('pickFile').onclick = pick; $('file').onchange = e => fileIn(e.target.files[0]);
+$('pickFile').onclick = pick; $('file').onchange = e => { const f = e.target.files[0]; /\.json$/i.test(f?.name) ? scoreIn(f) : fileIn(f); };
 $('listen').onclick = () => { const d = new Date(); open({id: 'm-' + d.getTime(), kind: 'mic', title: `マイクで聴いた曲 ${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`}, async () => clockSrc()); };
 $('capMic').onclick = startCap; $('capStop').onclick = stopCap;
 document.querySelectorAll('.close').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -382,7 +388,9 @@ function tick() {
 }
 addEventListener('pagehide', save);
 window.app = {get segs() { return segs; }, get key() { return key; }, get song() { return song; }};
-// 前回の曲が端末に残っていれば、それを開く
-{ const l = (store.get('mimi') || [])[0]; if (l?.kind === 'file' && (store.get('mimi-files') || []).includes(l.id)) files.get(l.id).then(f => f ? fileIn(f) : openDemo()); else openDemo(); }
+// 前回の曲が端末に残っていれば、それを開く。前回の自動読み込みが途中で落ちていたら、繰り返さないよう見本から始める
+{ const l = (store.get('mimi') || [])[0], fell = store.get('mimi-boot');
+  if (!fell && l?.kind === 'file' && (store.get('mimi-files') || []).includes(l.id)) { store.set('mimi-boot', 1); files.get(l.id).then(f => f && !song ? fileIn(f) : song || openDemo()).catch(() => song || openDemo()).finally(() => store.del('mimi-boot')); }
+  else { store.del('mimi-boot'); openDemo(); } }
 paintCtl(); paintView(); tick();
 }

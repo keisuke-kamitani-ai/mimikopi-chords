@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8">
+<html lang="ja" data-v="8"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>耳コピ和音</title>
 <meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、歌われている音の高さを示すピアノの鍵盤、ギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。音源ファイル、マイクの音を解析するコード譜メーカー。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head><body>
 <header>
   <h1>耳コピ和音</h1>
@@ -59,7 +59,7 @@
   <div class="row"><button id="dName">コード名</button><button id="dDeg">度数</button><span>度数は、調が変わっても同じ番号</span></div>
   <div id="chart"></div>
   <div class="row"><button id="copy">コードをコピー</button><output id="cpv"></output></div>
-  <p id="ver">版 7：楽譜データに対応、和声の見え方を改善</p>
+  <p id="ver">版 8：起動しないことがある不具合を修正</p>
 </section>
 <nav id="bar" aria-label="再生">
   <button id="lpoff" hidden></button>
@@ -87,8 +87,14 @@
   <div class="row"><button id="edU">ひとつ戻す</button><button class="close go">閉じる</button></div>
 </dialog>
 <input type="file" id="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden>
-<input type="file" id="scoref" accept=".json,application/json" hidden>
-<script src="engine.js?v=7"></script>
-<script src="align.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<input type="file" id="scoref" hidden>
+<div id="oops" role="alert" hidden><p></p><button onclick="location.replace(location.pathname+'?t='+Date.now())">読み込み直す</button></div>
+<script>
+// 動かなくなったとき、何も出ないままにしない
+addEventListener('error', function (e) { var o = document.getElementById('oops'), t = e.target; if (t && t.tagName === 'LINK') return; o.hidden = false; o.firstChild.textContent = 'うまく動いていません。' + (e.message || (t && t.src) || ''); }, true);
+addEventListener('unhandledrejection', function (e) { var o = document.getElementById('oops'); o.hidden = false; o.firstChild.textContent = 'うまく動いていません。' + (e.reason && e.reason.message || e.reason || ''); });
+</script>
+<script src="engine.js?v=8"></script>
+<script src="align.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body></html>
