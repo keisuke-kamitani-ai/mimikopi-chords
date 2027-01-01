@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>耳コピ和音</title>
+<meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、ピアノの鍵盤とギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。YouTube、音源ファイル、マイクの音を解析するコード譜メーカー。">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+  <h1>耳コピ和音</h1>
+  <button id="openSongs">曲を選ぶ</button>
+</header>
+
+<main>
+<section id="stage">
+  <div id="ytbox" hidden><div id="yt"></div></div>
+  <p id="title"></p>
+  <div id="capbar" hidden>
+    <span id="capmsg"></span>
+    <div class="row" id="capbtns">
+      <button id="capTab">このタブの音で解析</button>
+      <button id="capMic">マイクで解析</button>
+      <button id="capFile">手持ち音源で解析</button>
+    </div>
+    <button id="capStop" hidden>解析を終える</button>
+  </div>
+</section>
+
+<section id="now" data-f="">
+  <div id="nowtext">
+    <p id="say"></p>
+    <p id="chord">–</p>
+    <p id="notes"></p>
+    <p id="nextl"></p>
+  </div>
+  <figure id="gtr"></figure>
+  <figure id="keys"></figure>
+</section>
+
+<section id="lane" aria-label="和音の流れ"><div id="strip"></div><i id="head"></i></section>
+
+<section id="ctl">
+  <div class="row main">
+    <button id="back" aria-label="前の和音へ">前へ</button>
+    <button id="play" class="go">再生</button>
+    <button id="fwd" aria-label="次の和音へ">次へ</button>
+    <button id="ring">和音を鳴らす</button>
+    <button id="fix">直す</button>
+  </div>
+  <div class="row"><b>ループ</b>
+    <button id="lpOne">この和音</button><button id="lpA">ここから</button><button id="lpB">ここまで</button><button id="lpX">解除</button>
+    <output id="lpv"></output></div>
+  <div class="row"><b>速さ</b><div id="rates" class="seg"></div></div>
+  <div class="row"><b>移調</b><button id="trD" aria-label="半音下げる">−</button><output id="trv">0</output><button id="trU" aria-label="半音上げる">＋</button><span id="trn"></span></div>
+  <div class="row" id="offrow"><b>ずれ</b><button id="ofD" aria-label="和音を早める">早く</button><output id="ofv">0.0秒</output><button id="ofU" aria-label="和音を遅らせる">遅く</button><span>和音の表示が音とずれるとき</span></div>
+</section>
+
+<section id="sheet">
+  <h2>曲の全体 <span id="keyv"></span></h2>
+  <div id="chart"></div>
+  <p id="key4"><span data-f="T">落ち着く</span><span data-f="S">広がる</span><span data-f="D">帰りたくなる</span><span data-f="X">色づけ</span><span class="q">？ 自信が低い</span></p>
+  <div class="row"><button id="copy">コードをコピー</button><button id="share">別の端末で開くリンク</button><output id="cpv"></output></div>
+</section>
+</main>
+
+<dialog id="songs" aria-label="曲を選ぶ">
+  <form id="urlf"><label for="url">YouTubeのURL</label>
+    <div class="row"><input id="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…"><button class="go">開く</button></div></form>
+  <p id="err" role="alert"></p>
+  <div class="row"><button id="pickFile">音源ファイルを開く</button><button id="listen">別の端末で流してマイクで聴く</button><button id="demo">見本を開く</button></div>
+  <h2>最近の曲</h2><div id="recent"></div>
+  <button class="close">閉じる</button>
+</dialog>
+
+<dialog id="edit" aria-label="和音を直す">
+  <h2 id="edt"></h2>
+  <b>ルート</b><div id="edr" class="grid"></div>
+  <b>種類</b><div id="edq" class="grid"></div>
+  <b>いちばん低い音</b><div id="edb" class="grid"></div>
+  <b>区間</b><div class="row"><button id="edE">始まりを早く</button><button id="edL">始まりを遅く</button><button id="edJ">前の和音とつなげる</button><button id="edS">再生位置で分ける</button></div>
+  <div class="row"><button id="edU">ひとつ戻す</button><button class="close go">閉じる</button></div>
+</dialog>
+<input type="file" id="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body></html>
