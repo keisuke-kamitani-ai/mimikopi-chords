@@ -53,3 +53,4 @@ form{display:grid;gap:6px}#err{font-weight:700;color:light-dark(#b3261e,#ff9d8a)
  .main{display:flex}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#ver{font-size:13px;color:var(--sub)}

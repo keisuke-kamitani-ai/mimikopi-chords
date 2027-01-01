@@ -84,23 +84,23 @@ async function fileIn(f, attach) {
   if (!f) return; const s = song;
   if (!attach) await open({id: 'f-' + f.name + '-' + f.size, kind: 'file', title: f.name.replace(/\.\w+$/, '')}, async () => audioSrc(URL.createObjectURL(f)));
   const me = song; if (attach && me !== s) return;
-  const known = !attach && Object.keys(me.frames).length > 0; if (known && me.notes && me.ver === VER) return;
+  if (!attach && me.notes && me.ver === VER) return;
   $('capbar').hidden = false; $('capbtns').hidden = true; $('capmsg').textContent = '音源を読み込んでいます';
-  try { const {x, side, rate} = await decodeFile(f); if (!known) { const r = await E.analyzeAll(x, rate, p => { if (song === me) $('capmsg').textContent = `和音を解析中 ${Math.round(p*100)}%`; }); if (song !== me) return; me.frames = r.frames; me.tune = r.tuning; me.base = null; rebuild(); save(); } if (song !== me) return; paintSong(); await findNotes(me, x, rate, side); }
+  try { const {x, side, rate} = await decodeFile(f); { const r = await E.analyzeAll(x, rate, p => { if (song === me) $('capmsg').textContent = `和音を解析中 ${Math.round(p*100)}%`; }); if (song !== me) return; me.frames = r.frames; me.tune = r.tuning; me.base = null; rebuild(); save(); } if (song !== me) return; paintSong(); await findNotes(me, x, rate, side); }
   catch { if (song === me) { paintSong(); $('capbar').hidden = false; $('capmsg').textContent = 'この音源は読み込めませんでした。MP3、M4A、WAVを試してください。'; } }
 }
 
 // 歌われている音の高さを調べる。和音は先に出しておき、終わりしだい鍵盤に反映する
-const VER = 2, MIX = .6;   // VER を上げると、保存済みの曲も次に開いたとき調べ直す
+const VER = 3, MIX = .6;   // VER を上げると、保存済みの曲も次に開いたとき調べ直す
 function findNotes(me, x, rate, side = null) {
   return new Promise(done => {
     const say = m => { if (song !== me) return; $('sungmsg').textContent = m; }, end = () => { w.terminate(); if (wk === w) wk = null; done(); };
-    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=3'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
+    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=4'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
     say('歌声の音を準備しています');
     w.onerror = () => { say('歌声の音を調べられませんでした。'); end(); };
     w.onmessage = ({data: d}) => { if (song !== me) return end();
       if (d.p != null) say(`歌声の音を解析中 ${Math.round(d.p*100)}%`);
-      else if (d.notes) { me.notes = d.notes; me.ver = VER; for (const i in me.frames) if (d.notes[i]?.length) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
+      else if (d.notes) { me.notes = d.notes; me.ver = VER; for (const i in me.frames) if (d.wide[i]) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
       else { say('歌声の音を調べられませんでした。和音の形を表示します。'); end(); } };
     w.postMessage({x, side, rate, dt: G, tune: me.tune || 0});
   });
@@ -191,7 +191,7 @@ function keysSVG(s, notes) {
 function paintKeys() {
   const i = at(now()), s = segs[i]?.r != null ? segs[i] : null, n = view === 'sung' ? sungNow() : null, k = [i, n, tr, view, !!song?.notes].join('|');
   if (k === lit) return; lit = k; $('keys').innerHTML = keysSVG(s, n);
-  $('sung').textContent = view !== 'sung' ? '' : n ? (n.length ? n.map(m => midiName(m+tr)).join('  ') : '歌声なし') : wk ? '' : '歌声の音は、音源ファイルを解析すると出ます。今は和音の形です。';
+  $('sung').textContent = view !== 'sung' ? '' : n ? (n.length ? n.map(m => midiName(m+tr)).join('  ') : '確かな音なし') : wk ? '' : '歌声の音は、音源ファイルを解析すると出ます。今は和音の形です。';
 }
 function gtrSVG(s) {
   const g = s ? E.guitar((s.r+tr+12)%12, s.q) : null, fr = g ? g.filter(x => x > 0) : [], lo = fr.length && Math.max(...fr) > 4 ? Math.min(...fr) : 1; let o = '';

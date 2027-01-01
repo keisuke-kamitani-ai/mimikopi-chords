@@ -1,7 +1,9 @@
 // 歌われている音の推定。Spotify の Basic Pitch（vendor/ に同梱、Apache-2.0）で、どの高さの音が鳴っているかを端末の中で調べる。
 const Sung = (() => {
   const SR = 22050, HOP = 256, LEN = SR*2 - HOP, EDGE = 15, STEP = LEN - 2*EDGE*HOP, LO = 21;
-  const ON = .25, KEEP = .17, OVER = .2;   // 鳴り始め・鳴り続けのしきい値と、倍音らしさの減点（楽譜のある実曲と合成音で調整）
+  // on/keep: 鳴り始め・鳴り続けのしきい値, over: 倍音らしさの減点, len: 最短の長さ（区間数）。楽譜のある実曲と合成音で調整
+  const WIDE = {on: .25, keep: .17, over: .2, len: 2};    // 取りこぼしを減らす（和音の推定に使う）
+  const SURE = {on: .36, keep: .22, over: .3, len: 3};    // 確かな音だけ（鍵盤に出す）
   let model = null;
   const load = (tf, url) => model ||= tf.loadGraphModel(url).catch(e => { model = null; throw e; });
 
@@ -31,7 +33,8 @@ const Sung = (() => {
   }
 
   // 強さ → 各時刻の音（MIDI番号、最大8個）。一度鳴り始めた音は、少し弱くなっても続いていると見なす
-  function pick(act, on = ON, keep = KEEP, near = .6, over = OVER) {
+  function pick(act, {on, keep, over, len} = WIDE) {
+    const near = .6;
     const T = act.length/88;
     // 半音隣が同時に光るのは、たいてい1人の声が2つの鍵盤の間にあるとき。強い方だけを残す
     const a0 = act; act = a0.slice();
@@ -43,7 +46,7 @@ const Sung = (() => {
       if (act[t*88+k] < keep) { t++; continue; }
       let e = t, top = 0; while (e < T && (act[e*88+k] >= keep || act[(e+1)*88+k] >= keep))   // 1区間だけの途切れはつなぐ
         { top = Math.max(top, act[e*88+k]); e++; }
-      if (top >= on && e - t >= 2) for (let j = t; j < e; j++) out[j].push([k+LO, act[j*88+k]]);
+      if (top >= on && e - t >= len) for (let j = t; j < e; j++) out[j].push([k+LO, act[j*88+k]]);
       t = e;
     }
     return out.map(a => a.sort((x, y) => y[1]-x[1]).slice(0, 8).map(x => x[0]).sort((x, y) => x-y));
@@ -57,6 +60,6 @@ const Sung = (() => {
       for (let i = 0; i < 12; i++) { out[t*24+i] = 255*Math.sqrt(c[i]/a); out[t*24+12+i] = 255*c[12+i]/b; } });
     return out;
   }
-  return {activity, pick, chroma, resample};
+  return {WIDE, SURE, activity, pick, chroma, resample};
 })();
 if (typeof module !== 'undefined') module.exports = Sung;
