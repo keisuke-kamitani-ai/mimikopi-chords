@@ -14,9 +14,15 @@ const Engine = (() => {
     'sus4': {iv:[0,5,7],    prior:.03},
     'dim':  {iv:[0,3,6],    prior:.03},
     'm7♭5': {iv:[0,3,6,10], prior:.03},
+    // ここから下は、楽譜や手直しで使う種類。自動の推定では候補にしない
+    '6':    {iv:[0,4,7,9]}, 'add9': {iv:[0,4,7,2]}, 'maj9': {iv:[0,4,7,11,2]}, 'm9': {iv:[0,3,7,10,2]}, '7sus4': {iv:[0,5,7,10]},
+    'dim7': {iv:[0,3,6,9]}, 'maj7♯11': {iv:[0,4,7,11,6]}, '6♯11': {iv:[0,4,7,9,6]},
   };
+  // 働きを考えるときに、飾りの音を除いた元の形として扱う
+  const PLAIN = {'6':'', 'add9':'', 'maj9':'maj7', 'm9':'m7', '7sus4':'sus4', 'dim7':'dim', 'maj7♯11':'maj7', '6♯11':''};
+  const KINDS = ['','m','7','m7','maj7','sus4','dim','m7♭5','6','add9','maj9','m9','7sus4','dim7'];
   const CH = [];
-  for (let r = 0; r < 12; r++) for (const q in Q) {
+  for (let r = 0; r < 12; r++) for (const q in Q) { if (Q[q].prior == null) continue;
     const t = new Float32Array(12);
     Q[q].iv.forEach((i, k) => t[(r + i) % 12] = [1, 1, .8, .75][k]);
     const n = Math.hypot(...t);
@@ -161,10 +167,15 @@ const Engine = (() => {
   // ---- 働き: T 落ち着く / S 広がる / D 帰りたくなる / X 色づけ ----
   function role(s, key, next) {
     if (!s || s.r == null || !key) return null;
-    const d = (s.r-key.k+12)%12, maj = key.mode === 'major', inKey = DIA[key.mode][d]?.includes(s.q);
+    const maj = key.mode === 'major', q = PLAIN[s.q] ?? s.q;
+    // 「Ⅳ/Ⅴ」のように、低音の長2度下に和音が乗る形は、低音をルートとするドミナントの待ちの響き
+    if (s.b != null && (s.r-s.b+12)%12 === 10 && !/^m(?!aj)/.test(q)) { const v = (s.b-key.k+12)%12; if (v === 7) return {f:'D', say:'宙に浮いて、帰るのを待つ'}; if (next && (next.r-s.b+12)%12 === 5) return {f:'D', say:'次の和音へ引っぱる'}; if (v === 9 && maj) return {f:'T', say:'浮いたまま、まだ続く'}; }
+    if (s.b != null && (s.r-s.b+12)%12 === 7 && /^m(?!aj)/.test(q) && (s.b-key.k+12)%12 === 7) return {f:'D', say:'宙に浮いて、帰るのを待つ'};
+    if (maj && s.b != null && (s.b-key.k+12)%12 === 5 && s.r === key.k) return {f:'S', say:'広がる、動き出す'};   // Ⅰ/Ⅳ は Ⅳ の上に響きを重ねた形
+    const d = (s.r-key.k+12)%12, inKey = DIA[key.mode][d]?.includes(q) || (d === 7 && q === 'maj7');
     if (inKey) {
       const f = maj ? {0:'T',2:'S',4:'T',5:'S',7:'D',9:'T',11:'D'}[d] : {0:'T',2:'S',3:'T',5:'S',7:'D',8:'S',10:'D'}[d];
-      const say = {T: d === 0 ? '落ち着く' : 'ほっとするが、まだ続く', S:'広がる、動き出す', D: s.q === 'sus4' ? '宙に浮いて待つ' : '帰りたくなる'}[f];
+      const say = {T: d === 0 ? '落ち着く' : 'ほっとするが、まだ続く', S:'広がる、動き出す', D: q === 'sus4' ? '宙に浮いて待つ' : '帰りたくなる'}[f];
       return {f, say};
     }
     if (s.q === '7' || s.q === '') { const to = (s.r+5)%12; if (next && next.r === to) return {f:'D', say:'次の和音へ引っぱる'}; }
@@ -172,6 +183,18 @@ const Engine = (() => {
     return {f:'X', say:'調の外の色づけ'};
   }
 
+  // 度数（キーの主音から数えた番号）。移調しても変わらない
+  const ROMAN = ['Ⅰ','♭Ⅱ','Ⅱ','♭Ⅲ','Ⅲ','Ⅳ','♯Ⅳ','Ⅴ','♭Ⅵ','Ⅵ','♭Ⅶ','Ⅶ'];
+  const degree = (s, key) => !s || s.r == null || !key ? '' : ROMAN[(s.r-key.k+12)%12] + s.q + (s.b != null ? '/' + ROMAN[(s.b-key.k+12)%12] : '');
+  // 次の和音へ移るときに、響きがどう動くか
+  function flow(s, n, key, nn) {
+    const A = role(s, key, n), a = A?.f, b = role(n, key, nn)?.f; if (!a || !b) return '';
+    const home = n.r === key.k, W = {TT:'落ち着いたまま進む', TS:'外へ広がる', TD:'緊張へ向かう', SS:'広がりが続く', SD:'緊張が高まる', ST:'やわらかく戻る', DD:'緊張が続く', DS:'帰らずに、もう一度広がる', DT: home ? '緊張がほどけて帰る' : '帰ると見せて、別の所へ'};
+    const x = A.say === '次の和音へ引っぱる' ? '引っぱられた先で、いったんほどける' : b === 'X' ? '調の外の色が入る' : a === 'X' ? 'もとの調へ戻る' : W[a+b], p = z => z.b ?? z.r, d = (p(n)-p(s)+12)%12, m = {1:'半音上へ',2:'全音上へ',10:'全音下へ',11:'半音下へ',0: s.r !== n.r ? '同じ音のまま' : ''}[d];
+    return x + (m ? `（低音は${m}）` : '');
+  }
+  // ある音が、和音の中で何番目の音か
+  const member = (m, s) => { if (!s || s.r == null) return ''; const d = ((m-s.r)%12+12)%12, has = Q[s.q].iv.includes(d), N = {0:'ルート',2:'9度',3:'♭3度',4:'3度',5:'4度',6: /♯11/.test(s.q) ? '♯11度' : '♭5度',7:'5度',9: s.q === 'dim7' ? '♭♭7度' : '6度',10:'♭7度',11:'7度'}; return has ? N[d] : s.b != null && (m-s.b)%12 === 0 ? '低音' : '和音外'; };
   const PC = {3:'♭3',4:'3',5:'4',6:'♭5',7:'5',10:'♭7',11:'7',0:'ルート'};
   const flatKey = key => !key || [1,3,5,8,10].includes((key.k + (key.mode === 'minor' ? 3 : 0)) % 12) || (key.k + (key.mode === 'minor' ? 3 : 0)) % 12 === 0;
   function pcName(pc, key) { const nm = flatKey(key) ? NAMES : SHARP, n = nm[(pc+12)%12], maj = key && (key.k + (key.mode === 'minor' ? 3 : 0)) % 12; return n === 'F♯' && [1,3,5,8,10].includes(maj) ? 'G♭' : n; }
@@ -185,12 +208,13 @@ const Engine = (() => {
     '2m7':[-1,-1,0,2,1,1],'4m7':[0,2,0,0,0,0],'9m7':[-1,0,2,0,1,0],
     '0maj7':[-1,3,2,0,0,0],'2maj7':[-1,-1,0,2,2,2],'5maj7':[-1,-1,3,2,1,0],'7maj7':[3,2,0,0,0,2],'9maj7':[-1,0,2,1,2,0],
     '2sus4':[-1,-1,0,2,3,3],'4sus4':[0,2,2,2,0,0],'9sus4':[-1,0,2,2,3,0]};
-  const EF = {'':[0,2,2,1,0,0],'m':[0,2,2,0,0,0],'7':[0,2,0,1,0,0],'m7':[0,2,0,0,0,0],'maj7':[0,2,1,1,0,0],'sus4':[0,2,2,2,0,0]};
-  const AF = {'':[-1,0,2,2,2,0],'m':[-1,0,2,2,1,0],'7':[-1,0,2,0,2,0],'m7':[-1,0,2,0,1,0],'maj7':[-1,0,2,1,2,0],'sus4':[-1,0,2,2,3,0],'dim':[-1,0,1,2,1,-1],'m7♭5':[-1,0,1,0,1,-1]};
+  const x = null, EF = {'':[0,2,2,1,0,0],'m':[0,2,2,0,0,0],'7':[0,2,0,1,0,0],'m7':[0,2,0,0,0,0],'maj7':[0,2,1,1,0,0],'sus4':[0,2,2,2,0,0],'7sus4':[0,2,0,2,0,0],'add9':[0,2,2,1,0,2]};
+  const AF = {'':[-1,0,2,2,2,0],'m':[-1,0,2,2,1,0],'7':[-1,0,2,0,2,0],'m7':[-1,0,2,0,1,0],'maj7':[-1,0,2,1,2,0],'sus4':[-1,0,2,2,3,0],'dim':[-1,0,1,2,1,-1],'m7♭5':[-1,0,1,0,1,-1],
+    '6':[x,0,2,2,2,2],'add9':[x,0,2,4,2,0],'maj9':[x,0,-1,1,0,x],'m9':[x,0,-2,0,0,x],'7sus4':[x,0,2,0,3,0],'dim7':[x,0,1,2,1,2],'maj7♯11':[x,0,1,1,2,x],'6♯11':[x,0,1,x,2,2]};
   function guitar(r, q) {
     const o = OPEN[r + q]; if (o) return o;
-    const fe = (r-4+12)%12, fa = (r-9+12)%12, useE = EF[q] && fe > 0 && (fe < fa || fa === 0), f = useE ? fe : fa;
-    return (useE ? EF : AF)[q].map(x => x < 0 ? -1 : x + f);
+    const fe = (r-4+12)%12, fa = (r-9+12)%12 + (q === 'm9' && (r-9+12)%12 < 2 || q === 'maj9' && (r-9+12)%12 < 1 ? 12 : 0), useE = EF[q] && fe > 0 && (fe < fa || fa === 0), f = useE ? fe : fa;
+    const plus = PLAIN[q] != null; return (useE ? EF : AF)[q].map(x => x == null || (x < 0 && !plus) ? -1 : x + f);
   }
 
   // ---- 合成アカペラ（見本と精度確認用）: chords=[{r,q,b,d(秒),v:[midi…]}] ----
@@ -227,6 +251,6 @@ const Engine = (() => {
     }
     return {frames, tuning: Math.atan2(cy, cx)/(2*Math.PI)};
   }
-  return {makeFFT, GRID, NAMES, SHARP, Q, PC, makeDecimator, makeAnalyzer, decode, findKey, role, pcName, chordName, guitar, synth, analyzeAll};
+  return {flow, degree, member, KINDS, makeFFT, GRID, NAMES, SHARP, Q, PC, makeDecimator, makeAnalyzer, decode, findKey, role, pcName, chordName, guitar, synth, analyzeAll};
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

@@ -4,7 +4,7 @@
 <title>耳コピ和音</title>
 <meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、歌われている音の高さを示すピアノの鍵盤、ギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。音源ファイル、マイクの音を解析するコード譜メーカー。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head><body>
 <header>
   <h1>耳コピ和音</h1>
@@ -13,9 +13,9 @@
 
 <main>
 <section id="stage">
-  <p id="title"></p>
+  <div id="head1"><p id="title"></p><span id="from"></span><output id="pos"></output></div>
   <div id="capbar" hidden>
-    <span id="capmsg"></span>
+    <span id="capmsg" role="status"></span>
     <div class="row" id="capbtns">
       <button id="capMic">マイクで解析</button>
     </div>
@@ -27,50 +27,54 @@
   <div id="nowtext">
     <p id="say"></p>
     <p id="chord">–</p>
-    <p id="notes"></p>
-    <p id="nextl"></p>
+    <p id="sub"><span id="deg"></span><span id="notes"></span></p>
   </div>
   <figure id="gtr"></figure>
-  <div id="kb">
-    <div class="row"><button id="vSung">歌われている音</button><button id="vChord">和音の形</button></div>
-    <p id="sung"></p><p id="sungmsg" role="status"></p>
-    <figure id="keys"></figure>
-    <p id="kkey">白い点が付いた音は、和音の外の音</p>
-    <div id="partbox" hidden><div id="parts" aria-label="鳴らすパート"></div>
-    <div class="row" id="outs"><button id="oOrig">原曲</button><button id="oSyn">電子音</button><button id="oBoth">両方</button></div></div>
-  </div>
+  <div id="nx"><p id="nextl"></p><p id="move"></p></div>
 </section>
 
 <section id="lane" aria-label="和音の流れ"><div id="strip"></div><i id="head"></i></section>
 
+<section id="kb">
+  <div id="partbox" hidden><div id="parts" role="group" aria-label="鳴らすパート"></div></div>
+  <p id="sung"></p><p id="sungmsg" role="status"></p>
+  <figure id="keys"></figure>
+  <p id="kkey"></p>
+  <div class="row" id="outs"><button id="pAll">全パート</button><button id="oOrig">原曲</button><button id="oSyn">電子音</button><button id="oBoth">両方</button></div>
+  <div class="row"><b>鍵盤</b><button id="vSung">歌われている音</button><button id="vChord">和音の形</button></div>
+</section>
+
 <section id="ctl">
-  <div class="row main">
-    <button id="back" aria-label="前の和音へ">前へ</button>
-    <button id="play" class="go">再生</button>
-    <button id="fwd" aria-label="次の和音へ">次へ</button>
-    <button id="ring">表示中の音を鳴らす</button>
-    <button id="fix">直す</button>
-  </div>
   <div class="row"><b>ループ</b>
     <button id="lpOne">この和音</button><button id="lpA">ここから</button><button id="lpB">ここまで</button><button id="lpX">解除</button>
     <output id="lpv"></output></div>
   <div class="row"><b>速さ</b><div id="rates" class="seg"></div></div>
   <div class="row"><b>移調</b><button id="trD" aria-label="半音下げる">−</button><output id="trv">0</output><button id="trU" aria-label="半音上げる">＋</button><span id="trn"></span></div>
+  <div class="row"><b>和音</b><button id="ring">表示中の音を鳴らす</button><button id="fix">直す</button></div>
 </section>
 
 <section id="sheet">
   <h2>曲の全体 <span id="keyv"></span></h2>
-  <div id="chart"></div>
   <p id="key4"><span data-f="T">落ち着く</span><span data-f="S">広がる</span><span data-f="D">帰りたくなる</span><span data-f="X">色づけ</span><span class="q">？ 自信が低い</span></p>
+  <div class="row"><button id="dName">コード名</button><button id="dDeg">度数</button><span>度数は、調が変わっても同じ番号</span></div>
+  <div id="chart"></div>
   <div class="row"><button id="copy">コードをコピー</button><output id="cpv"></output></div>
-  <p id="ver">版 6：画面を整理</p>
+  <p id="ver">版 7：楽譜データに対応、和声の見え方を改善</p>
 </section>
+<nav id="bar" aria-label="再生">
+  <button id="lpoff" hidden></button>
+  <button id="back" aria-label="前の和音へ">前へ</button>
+  <button id="play" class="go">再生</button>
+  <button id="fwd" aria-label="次の和音へ">次へ</button>
+</nav>
 </main>
 
 <dialog id="songs" aria-label="曲を選ぶ">
-  <p id="err" role="alert"></p>
+  <p id="err" role="alert"></p><p id="okmsg" role="status"></p>
   <div class="row"><button id="pickFile" class="go">音源ファイルを開く</button><button id="listen">別の端末で流してマイクで聴く</button><button id="demo">見本を開く</button></div>
   <h2>最近の曲</h2><div id="recent"></div>
+  <h2>楽譜データ</h2><p>曲に合う楽譜データがあると、推定の代わりに楽譜の和音と音を表示します。データはこの端末の中にだけ残ります。</p><div id="scores"></div>
+  <div class="row"><button id="pickScore">楽譜データを入れる</button></div>
   <button class="close">閉じる</button>
 </dialog>
 
@@ -83,6 +87,8 @@
   <div class="row"><button id="edU">ひとつ戻す</button><button class="close go">閉じる</button></div>
 </dialog>
 <input type="file" id="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden>
-<script src="engine.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<input type="file" id="scoref" accept=".json,application/json" hidden>
+<script src="engine.js?v=7"></script>
+<script src="align.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body></html>
