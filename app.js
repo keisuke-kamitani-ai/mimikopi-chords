@@ -1,6 +1,6 @@
 // 画面と再生の制御。和音の推定は engine.js が受け持つ。
 // 端末に古いページが残っていて、プログラムだけ新しいときは、ページごと読み直す（部品がそろわず動かなくなるため）
-const PAGE = '8', fresh = document.documentElement.dataset.v === PAGE;
+const PAGE = '9', fresh = document.documentElement.dataset.v === PAGE;
 if (!fresh && !location.search.includes('r=' + PAGE)) location.replace(location.pathname + '?r=' + PAGE);
 else {
 const $ = id => document.getElementById(id), E = Engine, G = E.GRID, PX = 46;
@@ -16,9 +16,13 @@ let scores = store.get('mimi-scores') || [], bars = [], marks = [], lead = [], d
 let segs = [], key = null, tr = 0, rate = 1, loop = null, cap = null, shown = -2, loadNo = 0;
 
 // ---- 再生元 ----
-function audioSrc(url) {
-  const a = new Audio(url); a.preload = 'auto';
-  return {play: () => a.play().catch(() => {}), pause: () => a.pause(), time: () => a.currentTime, seek: t => { a.currentTime = t; }, dur: () => a.duration || 0,
+function audioSrc(blob) {
+  let url = URL.createObjectURL(blob), want = false; const a = new Audio(url); a.preload = 'auto';
+  // 端末の都合で音源が読めなくなったら、同じ位置から開き直す
+  const reload = () => { const t = a.currentTime, r = a.playbackRate, go = want; URL.revokeObjectURL(url); url = URL.createObjectURL(blob); a.src = url; a.addEventListener('loadedmetadata', () => { a.currentTime = t; a.playbackRate = r; if (go) { want = true; a.play().catch(stuck); } }, {once: true}); a.load(); };
+  const stuck = e => { if (e?.name !== 'AbortError') { want = false; hush('再生を始められませんでした。もう一度「再生」を押してください。'); } };
+  let tries = 0; a.addEventListener('playing', () => { tries = 0; }); a.addEventListener('pause', () => { want = false; }); a.addEventListener('error', () => { if (a.currentTime > 0 && tries++ < 2) reload(); });
+  return {play: () => { want = true; if (a.error) return reload(); return a.play().catch(stuck); }, reload, pause: () => a.pause(), time: () => a.currentTime, seek: t => { a.currentTime = t; }, dur: () => a.duration || 0,
     playing: () => !a.paused && !a.ended, mute: m => { a.muted = m; }, rate: r => { a.playbackRate = r; }, end() { a.pause(); URL.revokeObjectURL(url); }};
 }
 function clockSrc() {   // 音を持たない再生元（別の端末の音をマイクで聴くとき）
@@ -57,7 +61,7 @@ async function decodeFile(f) { const C = window.AudioContext || window.webkitAud
 async function fileIn(f) {
   if (!f) return;
   lastFile = f;
-  await open({id: 'f-' + f.name + '-' + f.size, kind: 'file', title: f.name.replace(/\.\w+$/, '')}, async () => audioSrc(URL.createObjectURL(f)));
+  await open({id: 'f-' + f.name + '-' + f.size, kind: 'file', title: f.name.replace(/\.\w+$/, '')}, async () => audioSrc(f));
   const me = song; if (me.id !== 'f-' + f.name + '-' + f.size) return; if (sheet()) { files.put(me.id, f); return; }
   const todo = scores.filter(s => !me.tried.includes(s.id)); if (!todo.length && me.notes && me.ver === VER) { files.put(me.id, f); return; }
   $('capbar').hidden = false; $('capbtns').hidden = true; $('capmsg').textContent = '音源を読み込んでいます';
@@ -76,7 +80,7 @@ async function fileIn(f) {
 const sheet = () => song?.sc ? scores.find(s => s.id === song.sc.id) || null : null;
 const edits = () => sheet() ? song.sedits : song.edits;
 function matchScore(me, list, x, rate, tune) {
-  return new Promise(done => { const w = new Worker('align-worker.js?v=8'), end = r => { w.terminate(); done(r); };
+  return new Promise(done => { const w = new Worker('align-worker.js?v=9'), end = r => { w.terminate(); done(r); };
     w.onerror = e => { e.preventDefault(); end(null); }; w.onmessage = ({data: d}) => { if (song !== me) return end(null); if (d.p != null) $('capmsg').textContent = `楽譜と音源を合わせています ${Math.round(d.p*100)}%`; else end(d.hit || null); };
     w.postMessage({list, x, rate, tune}); });
 }
@@ -108,7 +112,7 @@ const VER = 4, MIX = .6;   // VER を上げると、保存済みの曲も次に�
 function findNotes(me, x, rate, side = null) {
   return new Promise(done => {
     const say = m => { if (song !== me) return; $('sungmsg').textContent = m; }, end = () => { w.terminate(); if (wk === w) wk = null; done(); };
-    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=8'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
+    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=9'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
     say('歌声の音を準備しています');
     w.onerror = e => { e.preventDefault(); say('歌声の音を調べられませんでした。'); end(); };
     w.onmessage = ({data: d}) => { if (song !== me) return end();
@@ -197,7 +201,7 @@ function voicing(s) { const r = (s.r+tr+12)%12, b = s.b != null ? (s.b+tr+12)%12
 // ---- 声部 ----
 const ALL = [0,1,2,3,4], COL = ['#e0006c','#f07800','#0a9150','#0077e6','#6a2be0','#8a8494'];
 const PNAME = () => sheet() ? sheet().parts : song?.stereo ? ['主旋律','コーラス上','コーラス中','コーラス下','ベース'] : ['声1（高）','声2','声3','声4','ベース'];
-let sel = new Set(ALL), out = 'orig', lines = null, synth = null;
+let actx = null, sel = new Set(ALL), out = 'orig', lines = null, synth = null;
 function paintParts() {
   const ps = song?.parts, have = ps ? ALL.filter(p => ps.some(a => a.includes(p))) : [];
   $('partbox').hidden = !ps; lines = ps && buildLines();
@@ -216,16 +220,35 @@ function buildLines() {
     return l; });
 }
 // 電子音: 声部ごとに1つの発振器を持ち、再生位置に合わせて高さと強さを変える。速度変更・ループ・移動にもそのまま追従する
+// iPhoneでは、画面のロック・着信・別アプリの音などで音の出口が止まり、自動では戻らないことがある。
+// 止まっていたら、次に画面に触れたときに作り直す（音の出口は、操作の中でしか開けない）
+const hush = m => { if ($('mutemsg').textContent !== m) $('mutemsg').textContent = m; };
+const beat = {c: 0, a: 0, ct: -1, at: -1}, dead = c => !!c && (c.state !== 'running' || performance.now() - beat.c > 700);
+function session() { try { if (navigator.audioSession && !cap) navigator.audioSession.type = 'playback'; } catch {} }
+function heal() {
+  if (cap) return; session(); if (actx && (actx.state !== 'running' || (actx.currentTime === beat.r && performance.now() - beat.rn > 500))) { actx.close().catch(() => {}); actx = null; }
+  if (actx && actx.currentTime !== beat.r) { beat.r = actx.currentTime; beat.rn = performance.now(); }
+  if (synth && dead(synth.c)) { const old = synth; synth = null; old.c.close().catch(() => {}); if (out !== 'orig') startSynth(); }
+}
+// 再生中なのに音の時計が進んでいないかを見張る
+function watchSound() {
+  const n = performance.now(), on = src?.playing() && !cap, ct = synth?.c.currentTime ?? 0, at = src?.time() ?? 0;
+  if (ct !== beat.ct || !synth) { beat.ct = ct; beat.c = n; } if (at !== beat.at || !on) { beat.at = at; beat.a = n; }
+  if (!on) return; if (out !== 'orig' && lines && synth && dead(synth.c)) { synth.c.resume().catch(() => {}); if (n - beat.c > 700) hush('電子音が止まっています。画面のどこかに触れると戻ります。'); }
+  else if (at > 0 && n - beat.a > 4000) { beat.a = n; src.reload?.(); hush('音源を読み直しています。'); }
+  else hush(out === 'syn' && lines && sel.size < 5 && !ALL.some(p => sel.has(p) && lines[p].slice(Math.max(0, Math.floor(at/G)-4), Math.floor(at/G)+5).some(Boolean)) ? (sheet() ? '選んだパートは、ここでは休みです。' : '選んだパートの確かな音が、ここではありません。') : '');
+}
 function startSynth() {
-  if (!synth) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  if (!synth) { session(); beat.c = performance.now();
     const c = new (window.AudioContext || window.webkitAudioContext)(), w = c.createPeriodicWave(new Float32Array(8), new Float32Array([0,1,.55,.35,.2,.12,.08,.05])), m = c.createDynamicsCompressor(); m.connect(c.destination);
     synth = {c, v: ALL.map(p => { const o = c.createOscillator(), g = c.createGain(); o.setPeriodicWave(w); g.gain.value = 0; o.connect(g).connect(m); o.start(); return {o, g, m: 0}; })}; }
-  synth.c.resume();
+  synth.c.resume().catch(() => {});
 }
 function driveSynth(t) {
   if (!synth) return; const on = out !== 'orig' && lines && src?.playing() && !cap, j = Math.floor(t/G), n = synth.c.currentTime;
   synth.v.forEach((v, p) => { const m = on && sel.has(p) && lines[p][j] || 0, hz = m && 440*2**((m + (out === 'syn' ? tr : song.tune || 0) - 69)/12);
     const hit = m && m === v.m && j !== v.j && song.on?.[j] >> p & 1; v.j = j;   // 同じ高さの歌い直しは、一瞬弱めて区切る
+    if (hit || m !== v.m) v.g.gain.cancelScheduledValues(n);
     if (hit) { v.g.gain.setTargetAtTime(.02, n, .008); v.g.gain.setTargetAtTime(p === 4 ? .26 : .18, n + .035, .015); }
     if (m === v.m && hz === v.hz) return;
     if (m) { v.o.frequency.setTargetAtTime(hz, n, v.m ? .008 : .0005); v.g.gain.setTargetAtTime(p === 4 ? .26 : .18, n, .015); } else v.g.gain.setTargetAtTime(0, n, .03);
@@ -308,7 +331,7 @@ function jump(i) { if (!src || !segs[i]) return; if (loop?.b != null && (segs[i]
 function setRate(r) { rate = r; src?.rate(r); paintCtl(); }
 function pick() { $('file').value = ''; $('file').click(); }
 const cur = () => { const i = at(now()); return i >= 0 ? i : segs.findIndex(s => s.s > now()); };
-$('play').onclick = () => { if (!src) return; src.playing() ? src.pause() : src.play(); };
+$('play').onclick = () => { if (!src) return; hush(''); beat.a = performance.now(); if (out !== 'orig' && lines) startSynth(); src.playing() ? src.pause() : src.play(); };
 $('back').onclick = () => { const i = cur(); let j = i < 0 ? segs.length-1 : now() - segs[i].s > .8 ? i : i-1; while (j > 0 && segs[j].r == null) j--; jump(Math.max(0, j)); };
 $('fwd').onclick = () => { let j = cur() + 1; while (j < segs.length-1 && segs[j].r == null) j++; jump(j); };
 $('lpOne').onclick = () => { const s = segs[cur()]; if (s) { loop = {a: s.s, b: s.e}; paintLoop(); } };
@@ -317,7 +340,7 @@ $('lpB').onclick = () => { const s = segs[cur()], b = s ? s.e : now(); loop = {a
 $('lpoff').onclick = $('lpX').onclick = () => { loop = null; paintLoop(); };
 $('rates').append(...[.5,.75,.9,1].map(r => { const b = el('button', {textContent: r === 1 ? '等速' : r + '倍', onclick: () => setRate(r)}); b.dataset.r = r; return b; }));
 const shift = d => { tr = clamp(tr+d, -11, 11); paintLane(); paintCtl(); }; $('trD').onclick = () => shift(-1); $('trU').onclick = () => shift(1);
-let actx; $('ring').onclick = () => { const s = segs[cur()], sn = view === 'sung' ? heard(sungNow()) : null, ns = sn?.length ? sn.map(x => x.m+tr) : s && s.r != null ? voicing(s).map(n => n+48) : []; if (!ns.length) return; actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const t = actx.currentTime + .02;
+$('ring').onclick = () => { session(); const s = segs[cur()], sn = view === 'sung' ? heard(sungNow()) : null, ns = sn?.length ? sn.map(x => x.m+tr) : s && s.r != null ? voicing(s).map(n => n+48) : []; if (!ns.length) return; actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const t = actx.currentTime + .02;
   ns.forEach(n => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.value = 440*2**((n-69)/12); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t+.02); g.gain.exponentialRampToValueAtTime(.001, t+1.6); o.connect(g).connect(actx.destination); o.start(t); o.stop(t+1.7); }); };
 for (const [id, v] of [['oOrig','orig'],['oSyn','syn'],['oBoth','both']]) $(id).onclick = () => { out = v; if (v !== 'orig') startSynth(); paintParts(); };
 for (const [id, v] of [['vSung', 'sung'], ['vChord', 'chord']]) $(id).onclick = () => { view = v; store.set('mimi-view', v); paintView(); };
@@ -369,7 +392,7 @@ async function openDemo() {
     str(0, 'RIFF'); w.setUint32(4, 36+x.length*2, true); str(8, 'WAVEfmt '); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, 1, true); w.setUint32(24, fs, true); w.setUint32(28, fs*2, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true); str(36, 'data'); w.setUint32(40, x.length*2, true);
     for (let i = 0; i < x.length; i++) w.setInt16(44+i*2, clamp(x[i]*1.3, -1, 1)*32767, true);
     const me = song, r = await E.analyzeAll(x, fs); if (song === me) { me.frames = r.frames; me.tune = r.tuning; rebuild(); findNotes(me, x, fs); }
-    return audioSrc(URL.createObjectURL(new Blob([w], {type: 'audio/wav'})));
+    return audioSrc(new Blob([w], {type: 'audio/wav'}));
   });
 }
 
@@ -381,12 +404,13 @@ function tick() {
   $('strip').style.transform = `translateX(${-t*PX}px)`;
   let i = at(t); if (i < 0 && cap && segs.length && t > segs.at(-1).e && t - segs.at(-1).e < 2) i = segs.length-1;   // 解析中は直近の和音を出し続ける
   if (i !== shown) { shown = i; paintNow(i); }
-  paintKeys(); driveSynth(t);
+  paintKeys(); watchSound(); driveSynth(t);
   const q = bars.length ? last(bars, t) : null, ps = q == null ? '' : `${last(marks, t)?.name || ''} ${bars.indexOf(q)+1}/${bars.length}小節`; if ($('pos').textContent !== ps) $('pos').textContent = ps;
   const p = src?.playing() ? '止める' : '再生'; if ($('play').textContent !== p) $('play').textContent = p;
   if (cap) { const m = !src.playing() ? '「再生」を押すと聴き取りを始めます。' : cap.level < .003 ? '音が届いていません。音量を上げるか、端末を近づけてください。' : '聴き取り中。和音は約1秒遅れて出ます。'; if ($('capmsg').textContent !== m) $('capmsg').textContent = m; }
 }
 addEventListener('pagehide', save);
+for (const e of ['touchend', 'click', 'keydown']) addEventListener(e, heal, true);
 window.app = {get segs() { return segs; }, get key() { return key; }, get song() { return song; }};
 // 前回の曲が端末に残っていれば、それを開く。前回の自動読み込みが途中で落ちていたら、繰り返さないよう見本から始める
 { const l = (store.get('mimi') || [])[0], fell = store.get('mimi-boot');

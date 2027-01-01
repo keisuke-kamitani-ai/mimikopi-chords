@@ -1,5 +1,5 @@
 // 画面を止めないよう、歌声の音の推定を別の処理で行う
-importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'engine.js?v=8', 'sung.js?v=8', 'parts.js?v=8');
+importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'engine.js?v=9', 'sung.js?v=9', 'parts.js?v=9');
 onmessage = async ({data: {x, side, rate, dt, tune}}) => {
   try {
     tf.wasm.setWasmPaths(new URL('vendor/', location.href).href);
