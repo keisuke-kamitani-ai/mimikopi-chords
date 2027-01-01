@@ -227,6 +227,6 @@ const Engine = (() => {
     }
     return {frames, tuning: Math.atan2(cy, cx)/(2*Math.PI)};
   }
-  return {GRID, NAMES, SHARP, Q, PC, makeDecimator, makeAnalyzer, decode, findKey, role, pcName, chordName, guitar, synth, analyzeAll};
+  return {makeFFT, GRID, NAMES, SHARP, Q, PC, makeDecimator, makeAnalyzer, decode, findKey, role, pcName, chordName, guitar, synth, analyzeAll};
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

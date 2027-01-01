@@ -6,6 +6,7 @@
 - `index.html` / `style.css` / `app.js`: 画面と再生の制御
 - `engine.js`: 和音の推定（画面に依存しない）
 - `sung.js` / `sung-worker.js`: 歌われている音の推定（Basic Pitch を使用。`vendor/README.md` 参照）
+- `parts.js`: 光った音を声部に振り分ける（左右の揃い方と高さのつながりを使う）
 - `tests/engine.test.js`: 合成した歌声での精度確認（`node tests/engine.test.js`）
 
 ビルドは不要です。`python3 -m http.server` で開けます。

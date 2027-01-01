@@ -15,11 +15,11 @@ let segs = [], key = null, tr = 0, rate = 1, loop = null, cap = null, shown = -2
 function audioSrc(url) {
   const a = new Audio(url); a.preload = 'auto';
   return {play: () => a.play().catch(() => {}), pause: () => a.pause(), time: () => a.currentTime, seek: t => { a.currentTime = t; }, dur: () => a.duration || 0,
-    playing: () => !a.paused && !a.ended, rate: r => { a.playbackRate = r; }, end() { a.pause(); URL.revokeObjectURL(url); }};
+    playing: () => !a.paused && !a.ended, mute: m => { a.muted = m; }, rate: r => { a.playbackRate = r; }, end() { a.pause(); URL.revokeObjectURL(url); }};
 }
 function clockSrc() {   // 音を持たない再生元（別の端末の音をマイクで聴くとき）
   let base = 0, at = 0, on = false, r = 1; const now = () => on ? base + (performance.now()-at)/1000*r : base;
-  return {play() { if (!on) { at = performance.now(); on = true; } }, pause() { base = now(); on = false; }, time: now, seek(t) { base = t; at = performance.now(); }, dur: () => 0, playing: () => on, rate(x) { base = now(); at = performance.now(); r = x; }, end() { on = false; }};
+  return {play() { if (!on) { at = performance.now(); on = true; } }, pause() { base = now(); on = false; }, time: now, seek(t) { base = t; at = performance.now(); }, dur: () => 0, playing: () => on, mute() {}, rate(x) { base = now(); at = performance.now(); r = x; }, end() { on = false; }};
 }
 let ytApi = null;
 function loadYT() {
@@ -34,7 +34,7 @@ function loadYT() {
 async function ytSrc(vid) {
   await loadYT();
   $('ytbox').hidden = false; $('ytbox').replaceChildren(el('div', {id: 'yt'}));
-  let raw = -1, at = 0, st = -1, r = 1, p, held = 0;
+  let raw = -1, at = 0, st = -1, r = 1, p, held = 0, muted = false;
   await new Promise((ok, ng) => {
     p = new YT.Player('yt', {width: '100%', height: '100%', videoId: vid, playerVars: {playsinline: 1, rel: 0, origin: location.origin},
       events: {onReady: ok, onStateChange: e => { st = e.data; at = performance.now(); },
@@ -44,7 +44,7 @@ async function ytSrc(vid) {
   return {play: () => p.playVideo(), pause: () => p.pauseVideo(),
     // getCurrentTime は飛び飛びに更新されることがあるため、間を時計で補う
     time() { const t = p.getCurrentTime() || 0, n = performance.now(); if (t !== raw) { raw = t; at = n; } held = raw + (st === 1 ? Math.min(.6, (n-at)/1000*r) : 0); return held; },
-    seek(t) { p.seekTo(t, true); raw = t; at = performance.now(); }, dur: () => p.getDuration() || 0, playing: () => st === 1,
+    seek(t) { p.seekTo(t, true); raw = t; at = performance.now(); }, dur: () => p.getDuration() || 0, playing: () => st === 1, mute(m) { if (m !== muted) { muted = m; m ? p.mute() : p.unMute(); } },
     rate(x) { r = x; p.setPlaybackRate(x); }, title: () => p.getVideoData?.().title, end() { try { p.destroy(); } catch {} $('ytbox').hidden = true; }};
 }
 
@@ -57,7 +57,7 @@ const packNotes = n => n && n.map(a => String.fromCharCode(...a)).join(' ');
 const unpackNotes = t => typeof t === 'string' ? t.split(' ').map(x => [...x].map(c => c.charCodeAt(0))) : null;
 function save() {
   if (!song || song.kind === 'demo' || !(segs.length || song.edits.length)) return;
-  const rec = {...song, frames: packFrames(song.frames), notes: packNotes(song.notes)}, k = 'mimi:' + song.id;
+  const rec = {...song, frames: packFrames(song.frames), notes: packNotes(song.notes), parts: song.parts && song.parts.map(a => a.join('')).join(' ')}, k = 'mimi:' + song.id;
   const idx = (store.get('mimi') || []).filter(x => x.id !== song.id); idx.unshift({id: song.id, title: song.title, kind: song.kind, vid: song.vid});
   while (!store.set(k, rec) && idx.length > 1) store.del('mimi:' + idx.pop().id);
   store.set('mimi', idx);
@@ -65,14 +65,14 @@ function save() {
 
 // ---- 曲を開く ----
 async function open(next, make) {
-  const my = ++loadNo; stopCap(); wk?.terminate(); wk = null; loop = null; rate = 1; src?.end(); src = null;
+  const my = ++loadNo; stopCap(); wk?.terminate(); wk = null; loop = null; rate = 1; sel = new Set(ALL); out = 'orig'; src?.end(); src = null;
   const old = next.kind !== 'demo' && store.get('mimi:' + next.id);
-  song = {frames: {}, notes: null, base: null, edits: [], off: 0, ...next};
-  if (old) Object.assign(song, {edits: old.edits || [], off: old.off || 0, base: next.base || old.base, frames: next.base ? {} : unpackFrames(old.frames), notes: unpackNotes(old.notes), tune: old.tune, ver: old.ver, title: next.title || old.title});
-  $('sungmsg').textContent = ''; $('ytbox').hidden = true; rebuild(); paintSong();
+  song = {frames: {}, notes: null, parts: null, base: null, edits: [], off: 0, ...next};
+  if (old) Object.assign(song, {edits: old.edits || [], off: old.off || 0, base: next.base || old.base, frames: next.base ? {} : unpackFrames(old.frames), notes: unpackNotes(old.notes), parts: typeof old.parts === 'string' ? old.parts.split(' ').map(x => [...x].map(Number)) : null, stereo: old.stereo, tune: old.tune, ver: old.ver, title: next.title || old.title});
+  $('sungmsg').textContent = ''; paintParts(); $('ytbox').hidden = true; rebuild(); paintSong();
   try { const s = await make(); if (my !== loadNo) { s.end(); return; } src = s; if (s.title?.()) song.title = s.title(); }
   catch (e) { if (my !== loadNo) return; if (e.message === 'blocked' || e.message === 'time') ask('このページにはYouTubeを埋め込めません。公開用のページで開くか、別の端末で流してマイクで聴いてください。'); else { $('capbar').hidden = false; $('capmsg').textContent = e.message; } return; }
-  $('songs').close(); paintSong(); paintCtl();
+  $('songs').close(); paintSong(); paintCtl(); paintParts();
 }
 const ask = m => { $('err').textContent = m || ''; paintRecent(); if (!$('songs').open) $('songs').showModal(); };
 function videoId(u) { u = u.trim(); if (/^[\w-]{11}$/.test(u)) return u; try { const x = new URL(/^https?:/.test(u) ? u : 'https://' + u), h = x.hostname.replace(/^(www|m|music)\./, ''); const c = h === 'youtu.be' ? x.pathname.slice(1) : /^youtube(-nocookie)?\.com$/.test(h) ? x.searchParams.get('v') || x.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1] : ''; return /^[\w-]{11}$/.test((c||'').slice(0, 11)) ? c.slice(0, 11) : null; } catch { return null; } }
@@ -91,16 +91,16 @@ async function fileIn(f, attach) {
 }
 
 // 歌われている音の高さを調べる。和音は先に出しておき、終わりしだい鍵盤に反映する
-const VER = 3, MIX = .6;   // VER を上げると、保存済みの曲も次に開いたとき調べ直す
+const VER = 4, MIX = .6;   // VER を上げると、保存済みの曲も次に開いたとき調べ直す
 function findNotes(me, x, rate, side = null) {
   return new Promise(done => {
     const say = m => { if (song !== me) return; $('sungmsg').textContent = m; }, end = () => { w.terminate(); if (wk === w) wk = null; done(); };
-    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=4'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
+    wk?.terminate(); let w; try { w = wk = new Worker('sung-worker.js?v=5'); } catch { say('この環境では歌声の音を調べられません。'); return done(); }
     say('歌声の音を準備しています');
     w.onerror = () => { say('歌声の音を調べられませんでした。'); end(); };
     w.onmessage = ({data: d}) => { if (song !== me) return end();
       if (d.p != null) say(`歌声の音を解析中 ${Math.round(d.p*100)}%`);
-      else if (d.notes) { me.notes = d.notes; me.ver = VER; for (const i in me.frames) if (d.wide[i]) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
+      else if (d.notes) { me.notes = d.notes; me.parts = d.parts; me.stereo = d.stereo; me.ver = VER; if (song === me) paintParts(); for (const i in me.frames) if (d.wide[i]) me.frames[i] = me.frames[i].map((v, k) => Math.round(v*(1-MIX) + d.chroma[i*24+k]*MIX)); if (song === me) rebuild(); say(''); save(); shown = -2; lit = null; end(); }
       else { say('歌声の音を調べられませんでした。和音の形を表示します。'); end(); } };
     w.postMessage({x, side, rate, dt: G, tune: me.tune || 0});
   });
@@ -110,7 +110,7 @@ function findNotes(me, x, rate, side = null) {
 async function startCap(kind) {
   const me = song, md = navigator.mediaDevices; let st;
   const raw = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
-  const C = window.AudioContext || window.webkitAudioContext, ctx = new C(); ctx.resume();
+  const C = window.AudioContext || window.webkitAudioContext, ctx = new C(); ctx.resume(); try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch {}
   try {
     if (kind === 'tab') st = await md.getDisplayMedia({video: true, audio: {...raw, suppressLocalAudioPlayback: false}, preferCurrentTab: true, selfBrowserSurface: 'include', systemAudio: 'include'});
     else st = await md.getUserMedia({audio: raw});
@@ -171,27 +171,62 @@ function paintLoop() {
   $('lpv').textContent = !loop ? '' : loop.b == null ? `${f(loop.a)}から` : `${f(loop.a)}〜${f(loop.b)}`;
 }
 function voicing(s) { const r = (s.r+tr+12)%12, b = s.b != null ? (s.b+tr+12)%12 : r; return E.Q[s.q].iv.map(i => (r+i)%12).map(p => b + (p-b+12)%12).sort((x, y) => x-y); }
+// ---- 声部 ----
+const ALL = [0,1,2,3,4], COL = ['#e0006c','#f07800','#0a9150','#0077e6','#6a2be0','#8a8494'];
+const PNAME = () => song?.stereo ? ['主旋律','コーラス上','コーラス中','コーラス下','ベース'] : ['声1（高）','声2','声3','声4','ベース'];
+let sel = new Set(ALL), out = 'orig', lines = null, synth = null;
+function paintParts() {
+  const ps = song?.parts, have = ps ? ALL.filter(p => ps.some(a => a.includes(p))) : [];
+  $('partbox').hidden = !ps; lines = ps && buildLines();
+  $('parts').replaceChildren(...have.map(p => { const b = el('button', {onclick: () => choose(p)}, el('i'), PNAME()[p]); b.firstChild.style.background = COL[p]; b.setAttribute('aria-pressed', sel.has(p)); return b; }));
+  if (sel.size < 5) $('parts').append(el('button', {textContent: '全部に戻す', onclick: () => { sel = new Set(ALL); paintParts(); }}));
+  for (const [id, v] of [['oOrig','orig'],['oSyn','syn'],['oBoth','both']]) $(id).setAttribute('aria-pressed', out === v);
+  src?.mute?.(out === 'syn' && !!ps && !cap); lit = null;
+}
+// 全部のときに押すとその声だけになる。続けて押すと、足したり外したりできる
+function choose(p) { if (sel.size === 5) { sel = new Set([p]); if (out === 'orig') out = 'syn'; } else { sel.has(p) ? sel.delete(p) : sel.add(p); if (!sel.size) sel = new Set(ALL); } startSynth(); paintParts(); }
+// 声部ごとの音の並び。聴きやすいよう、短い途切れ（3区間まで）は前の音を伸ばしてつなぐ
+function buildLines() {
+  return ALL.map(p => { const l = song.notes.map((a, t) => { const i = song.parts[t].indexOf(p); return i < 0 ? 0 : a[i]; });
+    for (let t = 1; t < l.length; t++) if (!l[t] && l[t-1]) { let e = t; while (e < l.length && !l[e] && e-t < 4) e++; if (l[e] && e-t <= 3) l.fill(l[t-1], t, e); else t = e; }
+    return l; });
+}
+// 電子音: 声部ごとに1つの発振器を持ち、再生位置に合わせて高さと強さを変える。速度変更・ループ・移動にもそのまま追従する
+function startSynth() {
+  if (!synth) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    const c = new (window.AudioContext || window.webkitAudioContext)(), w = c.createPeriodicWave(new Float32Array(8), new Float32Array([0,1,.55,.35,.2,.12,.08,.05])), m = c.createDynamicsCompressor(); m.connect(c.destination);
+    synth = {c, v: ALL.map(p => { const o = c.createOscillator(), g = c.createGain(); o.setPeriodicWave(w); g.gain.value = 0; o.connect(g).connect(m); o.start(); return {o, g, m: 0}; })}; }
+  synth.c.resume();
+}
+function driveSynth(t) {
+  if (!synth) return; const on = out !== 'orig' && lines && src?.playing() && !cap, j = Math.floor(t/G), n = synth.c.currentTime;
+  synth.v.forEach((v, p) => { const m = on && sel.has(p) && lines[p][j] || 0, hz = m && 440*2**((m + (out === 'syn' ? tr : song.tune || 0) - 69)/12);
+    if (m === v.m && hz === v.hz) return;
+    if (m) { v.o.frequency.setTargetAtTime(hz, n, v.m ? .008 : .0005); v.g.gain.setTargetAtTime(p === 4 ? .26 : .18, n, .015); } else v.g.gain.setTargetAtTime(0, n, .03);
+    v.m = m; v.hz = hz; });
+}
+
 // いま歌われている音（MIDI番号）。止めているときは、和音の切り替わりの濁りを避けて少し内側を見る
 function sungNow() {
   if (!song?.notes) return null; const t = now(); let j = Math.floor(t/G);
   if (!src?.playing()) { const s = segs[at(t)]; if (s && s.e - s.s > 3*G) j = Math.max(j, Math.round(s.s/G) + 2); }
-  return song.notes[j] || [];
+  return (song.notes[j] || []).map((m, i) => ({m, p: song.parts?.[j]?.[i] ?? 5})).filter(x => sel.size === 5 || sel.has(x.p));
 }
 const midiName = m => E.pcName(m%12, key && {...key, k: (key.k+tr+12)%12}) + (Math.floor(m/12) - 1);
 // 曲で使われる音域に合わせて鍵盤の幅を決める
 function span() { if (view === 'chord' || !song?.notes) return [48, 72]; let a = 127, b = 0; for (const n of song.notes) for (const m of n) { a = Math.min(a, m); b = Math.max(b, m); } if (!b) return [48, 72]; a = Math.floor((a+tr)/12)*12; b = Math.ceil((b+tr+1)/12)*12; return b - a < 36 ? [b > 72 ? b-36 : a, b > 72 ? b : a+36] : [a, b]; }
 function keysSVG(s, notes) {
   const [A, B] = span(), W = [0,2,4,5,7,9,11], inChord = s ? E.Q[s.q].iv.map(i => (s.r+tr+i+12)%12) : [], n7 = (B-A)/12*7, w = 336/n7;
-  const on = notes ? notes.map(m => m+tr) : s ? voicing(s).map(n => n+48) : [], col = m => !s || inChord.includes(m%12) ? '#5b2be0' : '#e0006c'; let wh = '', bl = '', x = 0;
-  for (let m = A; m < B; m++) { const hit = on.includes(m);
-    if (W.includes(m%12)) { wh += `<rect x="${x*w+.5}" y="1" width="${w-1}" height="88" rx="2" fill="${hit ? col(m) : '#fff'}" stroke="#17121f"/>`; if (m%12 === 0) wh += `<text x="${x*w+1}" y="104" font-size="13" font-weight="700" fill="currentColor">C${m/12-1}</text>`; x++; }
-    else bl += `<rect x="${x*w-w*.31}" y="1" width="${w*.62}" height="54" rx="1.5" fill="${hit ? col(m) : '#17121f'}" stroke="${hit ? '#fff' : '#17121f'}"/>`; }
+  const on = new Map(notes ? notes.map(x => [x.m+tr, song.parts ? COL[x.p] : '#5b2be0']) : s ? voicing(s).map(n => [n+48, '#5b2be0']) : []), off = m => notes && s && !inChord.includes(m%12); let wh = '', bl = '', x = 0;
+  for (let m = A; m < B; m++) { const hit = on.has(m);
+    if (W.includes(m%12)) { wh += `<rect x="${x*w+.5}" y="1" width="${w-1}" height="88" rx="2" fill="${hit ? on.get(m) : '#fff'}" stroke="#17121f"/>` + (hit && off(m) ? `<circle cx="${x*w+w/2}" cy="78" r="3" fill="#fff"/>` : ''); if (m%12 === 0) wh += `<text x="${x*w+1}" y="104" font-size="13" font-weight="700" fill="currentColor">C${m/12-1}</text>`; x++; }
+    else bl += `<rect x="${x*w-w*.31}" y="1" width="${w*.62}" height="54" rx="1.5" fill="${hit ? on.get(m) : '#17121f'}" stroke="${hit ? '#fff' : '#17121f'}"/>` + (hit && off(m) ? `<circle cx="${x*w}" cy="44" r="2.5" fill="#fff"/>` : ''); }
   return `<svg viewBox="0 0 336 108" role="img" aria-label="ピアノの鍵盤">${wh}${bl}</svg>`;
 }
 function paintKeys() {
-  const i = at(now()), s = segs[i]?.r != null ? segs[i] : null, n = view === 'sung' ? sungNow() : null, k = [i, n, tr, view, !!song?.notes].join('|');
+  const i = at(now()), s = segs[i]?.r != null ? segs[i] : null, n = view === 'sung' ? sungNow() : null, k = [i, n && n.map(x => x.m+'.'+x.p), tr, view, !!song?.notes].join('|');
   if (k === lit) return; lit = k; $('keys').innerHTML = keysSVG(s, n);
-  $('sung').textContent = view !== 'sung' ? '' : n ? (n.length ? n.map(m => midiName(m+tr)).join('  ') : '確かな音なし') : wk ? '' : '歌声の音は、音源ファイルを解析すると出ます。今は和音の形です。';
+  if (view === 'sung' && n?.length) $('sung').replaceChildren(...n.map(x => { const e = el('span', {textContent: midiName(x.m+tr)}); if (song.parts) e.style.borderColor = COL[x.p]; return e; })); else $('sung').textContent = view !== 'sung' ? '' : n ? '確かな音なし' : wk ? '' : '歌声の音は、音源ファイルを解析すると出ます。今は和音の形です。';
 }
 function gtrSVG(s) {
   const g = s ? E.guitar((s.r+tr+12)%12, s.q) : null, fr = g ? g.filter(x => x > 0) : [], lo = fr.length && Math.max(...fr) > 4 ? Math.min(...fr) : 1; let o = '';
@@ -247,8 +282,9 @@ $('lpX').onclick = () => { loop = null; paintLoop(); };
 $('rates').append(...[.5,.75,.9,1].map(r => { const b = el('button', {textContent: r === 1 ? '等速' : r + '倍', onclick: () => setRate(r)}); b.dataset.r = r; return b; }));
 const shift = d => { tr = clamp(tr+d, -11, 11); paintLane(); paintCtl(); }; $('trD').onclick = () => shift(-1); $('trU').onclick = () => shift(1);
 const move = d => { song.off = Math.round((song.off+d)*10)/10; $('ofv').textContent = song.off.toFixed(1) + '秒'; shown = -2; save(); }; $('ofD').onclick = () => move(-.1); $('ofU').onclick = () => move(.1);
-let actx; $('ring').onclick = () => { const s = segs[cur()], sn = view === 'sung' ? sungNow() : null, ns = sn?.length ? sn.map(m => m+tr) : s && s.r != null ? voicing(s).map(n => n+48) : []; if (!ns.length) return; actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const t = actx.currentTime + .02;
+let actx; $('ring').onclick = () => { const s = segs[cur()], sn = view === 'sung' ? sungNow() : null, ns = sn?.length ? sn.map(x => x.m+tr) : s && s.r != null ? voicing(s).map(n => n+48) : []; if (!ns.length) return; actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const t = actx.currentTime + .02;
   ns.forEach(n => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.value = 440*2**((n-69)/12); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t+.02); g.gain.exponentialRampToValueAtTime(.001, t+1.6); o.connect(g).connect(actx.destination); o.start(t); o.stop(t+1.7); }); };
+for (const [id, v] of [['oOrig','orig'],['oSyn','syn'],['oBoth','both']]) $(id).onclick = () => { out = v; if (v !== 'orig') startSynth(); paintParts(); };
 for (const [id, v] of [['vSung', 'sung'], ['vChord', 'chord']]) $(id).onclick = () => { view = v; store.set('mimi-view', v); paintView(); };
 $('openSongs').onclick = () => ask(); $('demo').onclick = () => openDemo();
 $('urlf').onsubmit = e => { e.preventDefault(); const v = videoId($('url').value); if (!v) return $('err').textContent = 'YouTubeの動画のURLを貼ってください。'; $('err').textContent = ''; openYT(v); };
@@ -318,7 +354,7 @@ function tick() {
   $('strip').style.transform = `translateX(${-t*PX}px)`;
   let i = at(t); if (i < 0 && cap && segs.length && t > segs.at(-1).e && t - segs.at(-1).e < 2) i = segs.length-1;   // 解析中は直近の和音を出し続ける
   if (i !== shown) { shown = i; paintNow(i); }
-  paintKeys();
+  paintKeys(); driveSynth(t);
   const p = src?.playing() ? '止める' : '再生'; if ($('play').textContent !== p) $('play').textContent = p;
   if (cap) { const m = !src.playing() ? '動画を再生すると和音が出ます。' : cap.level < .003 ? '音が届いていません。音量を上げるか、端末を近づけてください。' : '聴き取り中。和音は約1秒遅れて出ます。'; if ($('capmsg').textContent !== m) $('capmsg').textContent = m; }
 }

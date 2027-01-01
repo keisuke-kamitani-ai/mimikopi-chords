@@ -5,7 +5,7 @@
 <meta name="claude:search" content="アカペラの耳コピ用ツール。曲の再生に合わせて和音名が流れ、歌われている音の高さを示すピアノの鍵盤、ギターの押さえ方、和声の働き（落ち着く・広がる・帰りたくなる）を色で示す。区間ループ、速度変更、移調、和音の修正ができる。YouTube、音源ファイル、マイクの音を解析するコード譜メーカー。">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head><body>
 <header>
   <h1>耳コピ和音</h1>
@@ -39,7 +39,9 @@
     <div class="row"><button id="vSung">歌われている音</button><button id="vChord">和音の形</button></div>
     <p id="sung"></p><p id="sungmsg" role="status"></p>
     <figure id="keys"></figure>
-    <p id="kkey"><i></i>和音の中の音<i></i>和音の外の音</p>
+    <p id="kkey">白い点が付いた音は、和音の外の音</p>
+    <div id="partbox" hidden><div id="parts" aria-label="鳴らすパート"></div>
+    <div class="row" id="outs"><button id="oOrig">原曲</button><button id="oSyn">電子音</button><button id="oBoth">両方</button></div></div>
   </div>
 </section>
 
@@ -66,7 +68,7 @@
   <div id="chart"></div>
   <p id="key4"><span data-f="T">落ち着く</span><span data-f="S">広がる</span><span data-f="D">帰りたくなる</span><span data-f="X">色づけ</span><span class="q">？ 自信が低い</span></p>
   <div class="row"><button id="copy">コードをコピー</button><button id="share">別の端末で開くリンク</button><output id="cpv"></output></div>
-  <p id="ver">版 4：確かな音だけを表示</p>
+  <p id="ver">版 5：パートの色分けと電子音</p>
 </section>
 </main>
 
@@ -88,6 +90,6 @@
   <div class="row"><button id="edU">ひとつ戻す</button><button class="close go">閉じる</button></div>
 </dialog>
 <input type="file" id="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav" hidden>
-<script src="engine.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="engine.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body></html>
